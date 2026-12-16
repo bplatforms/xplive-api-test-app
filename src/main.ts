@@ -2,6 +2,7 @@ import { readConfig } from "./config";
 import type { RunContext } from "./context";
 import { createClient } from "./http";
 import { createRunner, summarize } from "./runner";
+import { answerQuestion, checkPayout } from "./steps/agent";
 import {
   askQuestion,
   checkAskerRefusals,
@@ -41,17 +42,28 @@ const started = Date.now();
 
 await checkKeys(ctx);
 const question = await askQuestion(ctx);
+let answerId: string | undefined;
 if (question === undefined) {
   ctx.runner.skip("reading the question", "the question never opened");
+  ctx.runner.skip("answering", "the question never opened");
 } else {
   await readWhileOpen(ctx, question);
+  answerId = await answerQuestion(ctx, question);
 }
 await checkAskerRefusals(ctx, question);
 await checkOutsiderRefusals(ctx, question);
 if (question === undefined) {
   ctx.runner.skip("posting the result", "the question never opened");
 } else {
-  await resolveQuestion(ctx, question);
+  const final = await resolveQuestion(ctx, question);
+  if (!final || answerId === undefined) {
+    ctx.runner.skip(
+      "the payout",
+      final ? "the agent has no answer" : "the result never became final",
+    );
+  } else {
+    await checkPayout(ctx, question, answerId);
+  }
 }
 
 const summary = summarize(ctx.runner.records);
