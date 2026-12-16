@@ -17,9 +17,9 @@ The API is for creators: only a creator can hold an API key or register an OAuth
 | 2 | Asking a question | The asker asks a yes/no question (202 `pending`). A retry with the same `Idempotency-Key` replays it. The question opens once its contract is deployed. |
 | 3 | Reading a question | While open it has no result; it is in the asker's list. Later it reads `closed`, then `proposed`, then `final`. |
 | 4 | Posting the result | After answers close the asker posts `yes`. A second result gets 409. The result becomes final after the challenge window. |
-| 5 | Stream credentials | The asker reads the channel's ingest endpoint and stream key. The key is never shown. |
+| 5 | Stream credentials | The asker reads the channel's ingest endpoint and stream key. The key is never shown. A channel with no stream key gets 412 `NO_PROVISIONED_KEY`, and the key check is skipped. |
 | 6 | OAuth2 apps | The app gets a token as its developer and, after you sign in, as a user. With the user's token it lists questions, asks one, and reads the answers on it. |
-| 7 | Answers on the question | The asker reads the answers, totalled per side. The API can't place an answer (404). You answer once on xp.live, and the totals count it. |
+| 7 | Answers on the question | The asker reads the answers, totalled per side. The API can't place an answer (refused with a 4xx). You answer once on xp.live, and the totals count it. |
 | 8 | Abuse controls | The app's next question gets 409 `PREDICTION_APP_TOO_MANY_OPEN`. After staff stop the app, its token gets 401 `APP_DISABLED` and its question is voided. |
 | 9 | Error cases | A malformed request gets 400, no `Idempotency-Key` gets 400, an unknown question gets 404, a result before answers close gets 412. |
 
@@ -33,7 +33,7 @@ All of this is on staging, whose API is `https://api.xplive.dev`.
 
 ### Two accounts
 
-- **The asker** is a **creator** who owns a channel. That channel must be **live for the whole run**: broadcast to it, or have staff open a loop session for it (**Admin → Channels → the channel → Start loop session**).
+- **The asker** is a **creator** who owns a channel with a stream key (**Studio → Channel settings → Stream key → Generate stream key**, if it has none). That channel must be **live for the whole run**: broadcast to it, or have staff open a loop session for it (**Admin → Channels → the channel → Start loop session**).
 - **Someone to answer** in step 7: any account other than the asker, with test USDC (**Wallet → Add funds → Get test USDC**; the first deposit asks it to confirm it is 18 or older). You can leave this step out by typing `skip` when the run asks.
 
 A new account is a viewer. Staff make the asker a creator; a viewer can't create keys or apps.

@@ -146,11 +146,30 @@ export async function readWhileOpen(ctx: RunContext, question: Question): Promis
   });
 
   runner.section("5. Stream credentials");
-  await runner.step("the asker reads the channel's ingest endpoint and stream key", async () => {
-    const body = expectStatus(
-      await api.request("GET", "v1/stream/credentials", { token: config.askerKey }),
-      200,
+  // A channel that has never been set up to broadcast has no stream key, and the API says so with
+  // a documented 412. That is the API working, but the credentials themselves can't be checked.
+  const credentials = await runner.step(
+    "the asker asks for the channel's stream credentials: 200, or 412 NO_PROVISIONED_KEY",
+    async () => {
+      const res = await api.request("GET", "v1/stream/credentials", { token: config.askerKey });
+      if (res.status === 412 && errorCode(res.body) === "NO_PROVISIONED_KEY") return null;
+      return expectStatus(res, 200);
+    },
+  );
+  const readName = "they hold the ingest endpoint and the stream key";
+  if (credentials === undefined) {
+    runner.skip(readName, "the credentials couldn't be read");
+    return;
+  }
+  if (credentials === null) {
+    runner.skip(
+      readName,
+      "the asker's channel has no stream key yet: generate one in Studio → Channel settings",
     );
+    return;
+  }
+  await runner.step(readName, async () => {
+    const body = credentials;
     check(isRecord(body), "the answer is not an object");
     check(
       typeof body["ingest_endpoint"] === "string" && body["ingest_endpoint"].length > 0,

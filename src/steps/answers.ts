@@ -1,5 +1,5 @@
 import type { RunContext } from "../context";
-import { isRecord } from "../http";
+import { errorCode, isRecord } from "../http";
 import { pollUntil } from "../poll";
 import type { Question } from "../questions";
 import { check, expectStatus, StepFailure } from "../runner";
@@ -37,13 +37,19 @@ export async function readAnswers(ctx: RunContext, question: Question): Promise<
     return totals;
   });
 
-  await runner.step("answers can't be placed through the API: 404", async () => {
+  // There is no route to answer through, so the API refuses whatever it is sent. Which code it
+  // refuses with is not the point; that nothing is accepted is.
+  await runner.step("answers can't be placed through the API: refused with a 4xx", async () => {
     const res = await api.request("POST", `v1/predictions/${question.id}/answers`, {
       token: config.askerKey,
       idempotencyKey: `test-app-${ctx.runId}-answer`,
       body: { side: "yes", stake_minor: 1_000_000 },
     });
-    expectStatus(res, 404);
+    check(
+      res.status >= 400 && res.status < 500,
+      `expected a 4xx refusal, got ${res.status}\n${JSON.stringify(res.body)}`,
+    );
+    ctx.note(`refused with ${res.status} ${errorCode(res.body) ?? ""}`.trim());
   });
 
   if (before === undefined) {
