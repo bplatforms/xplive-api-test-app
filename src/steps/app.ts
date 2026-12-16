@@ -17,7 +17,11 @@ export interface AppQuestions {
   readonly ids: readonly string[];
 }
 
-/** Step 6: the app gets a token as its developer and as a signed-in user, and makes calls with each. */
+/**
+ * Step 6: the app gets a token as its developer and as a signed-in user, and makes calls with each.
+ * Only the user's token asks a question: the app may hold one open question, so the developer
+ * token's question is the one step 8 expects refused.
+ */
 export async function useApp(ctx: RunContext): Promise<AppQuestions> {
   const { runner } = ctx;
   runner.section("6. OAuth2 apps");
@@ -33,11 +37,6 @@ export async function useApp(ctx: RunContext): Promise<AppQuestions> {
     await runner.step("with it, the app lists its developer's questions", async () => {
       expectStatus(await ctx.api.request("GET", "v1/predictions", { token: machineToken }), 200);
     });
-    const asked = await runner.step(
-      "with it, the app asks a question, marked as asked by the app",
-      () => askAsApp(ctx, machineToken, "developer"),
-    );
-    if (asked !== undefined) ids.push(asked);
   }
 
   const userToken = await runner.step("a user signs in through the app and approves it", () =>
@@ -97,7 +96,7 @@ export async function stopTheGame(ctx: RunContext, app: AppQuestions): Promise<v
       });
       if (res.status === 409 && errorCode(res.body) === "PREDICTION_TOO_MANY_ON_STREAM") {
         throw new StepFailure(
-          "refused by the asker's per-broadcast limit before the app's: raise the market policy's open questions per creator per broadcast to at least 4",
+          "refused by the asker's per-broadcast limit (3) before the app's: set the market policy's Limits per OAuth app → Open at once to 1",
         );
       }
       expectStatus(res, 409, "PREDICTION_APP_TOO_MANY_OPEN");
