@@ -3,6 +3,7 @@ import type { RunContext } from "./context";
 import { createClient } from "./http";
 import { createRunner, summarize } from "./runner";
 import { answerQuestion, checkPayout } from "./steps/agent";
+import { stopTheGame, useApp } from "./steps/app";
 import {
   askQuestion,
   checkAskerRefusals,
@@ -35,6 +36,7 @@ const ctx: RunContext = {
     .replace(/[-:.TZ]/g, "")
     .slice(0, 14),
   note: (line) => console.log(`        … ${line}`),
+  ask: async (question) => prompt(question) ?? "",
 };
 
 console.log(`Prediction API test run ${ctx.runId} against ${ctx.config.apiUrl}`);
@@ -50,6 +52,8 @@ if (question === undefined) {
   await readWhileOpen(ctx, question);
   answerId = await answerQuestion(ctx, question);
 }
+const app = await useApp(ctx);
+await stopTheGame(ctx, app);
 await checkAskerRefusals(ctx, question);
 await checkOutsiderRefusals(ctx, question);
 if (question === undefined) {

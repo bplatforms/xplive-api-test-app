@@ -19,6 +19,7 @@ describe("parseQuestion", () => {
       closesAt: new Date("2026-12-15T15:00:00.000Z"),
       result: null,
       askedVia: "api_key",
+      appId: null,
     });
     const proposed = parseQuestion({
       ...OPEN,

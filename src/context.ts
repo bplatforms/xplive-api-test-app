@@ -11,6 +11,8 @@ export interface RunContext {
   readonly runId: string;
   /** Prints progress during a long wait, between step lines. */
   readonly note: (line: string) => void;
+  /** Asks the person running the test, and waits for their answer. */
+  readonly ask: (question: string) => Promise<string>;
 }
 
 /** An idempotency key for one write of this run. */

@@ -15,6 +15,8 @@ export interface RequestOptions {
   /** An API key or an OAuth access token, sent as `Authorization: Bearer`. */
   readonly token?: string;
   readonly body?: unknown;
+  /** A form-encoded body, as the OAuth token endpoint takes. Not with `body`. */
+  readonly form?: Readonly<Record<string, string>>;
   /** Sent as the `Idempotency-Key` header, which every `/v1` write needs. */
   readonly idempotencyKey?: string;
   readonly query?: Readonly<Record<string, string>>;
@@ -43,7 +45,10 @@ export function createClient(baseUrl: string, fetchImpl: typeof fetch = fetch): 
         headers.set("idempotency-key", options.idempotencyKey);
       }
       let body: string | undefined;
-      if (options.body !== undefined) {
+      if (options.form !== undefined) {
+        headers.set("content-type", "application/x-www-form-urlencoded");
+        body = new URLSearchParams(options.form).toString();
+      } else if (options.body !== undefined) {
         headers.set("content-type", "application/json");
         body = JSON.stringify(options.body);
       }
