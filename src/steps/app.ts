@@ -50,22 +50,19 @@ export async function useApp(ctx: RunContext): Promise<AppQuestions> {
   await runner.step("with the user's token, the app lists the user's questions", async () => {
     expectStatus(await ctx.api.request("GET", "v1/predictions", { token: userToken }), 200);
   });
-  await runner.step(
-    "with the user's token, the app may not answer: 403 API_KEY_REQUIRED",
-    async () => {
-      const res = await ctx.api.request("POST", `v1/predictions/${crypto.randomUUID()}/answers`, {
-        token: userToken,
-        idempotencyKey: writeKey(ctx, "app-answer"),
-        body: { side: "yes", stake_minor: 1_000_000 },
-      });
-      expectStatus(res, 403, "API_KEY_REQUIRED");
-    },
-  );
   const asked = await runner.step(
     "with the user's token, the app asks a question for the user",
     () => askAsApp(ctx, userToken, "user"),
   );
-  if (asked !== undefined) ids.push(asked);
+  if (asked !== undefined) {
+    ids.push(asked);
+    await runner.step("with the user's token, the app reads the answers on it", async () => {
+      expectStatus(
+        await ctx.api.request("GET", `v1/predictions/${asked}/answers`, { token: userToken }),
+        200,
+      );
+    });
+  }
 
   return { ids };
 }

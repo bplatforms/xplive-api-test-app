@@ -3,7 +3,7 @@ export interface Config {
   readonly apiUrl: string;
   readonly askerKey: string;
   readonly revokedKey: string;
-  readonly agentKey: string;
+  readonly otherKey: string;
   readonly app: {
     readonly clientId: string;
     readonly clientSecret: string;
@@ -15,7 +15,7 @@ const VARIABLES = [
   "XP_API_URL",
   "XP_ASKER_KEY",
   "XP_REVOKED_KEY",
-  "XP_AGENT_KEY",
+  "XP_OTHER_KEY",
   "XP_APP_CLIENT_ID",
   "XP_APP_CLIENT_SECRET",
   "XP_APP_REDIRECT_URI",
@@ -51,7 +51,7 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): C
       apiUrl: get("XP_API_URL").replace(/\/+$/, ""),
       askerKey: get("XP_ASKER_KEY"),
       revokedKey: get("XP_REVOKED_KEY"),
-      agentKey: get("XP_AGENT_KEY"),
+      otherKey: get("XP_OTHER_KEY"),
       app: {
         clientId: get("XP_APP_CLIENT_ID"),
         clientSecret: get("XP_APP_CLIENT_SECRET"),

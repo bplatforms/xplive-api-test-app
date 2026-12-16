@@ -4,8 +4,16 @@ import { pollUntil } from "../poll";
 import { parseQuestion, type Question, type QuestionStatus } from "../questions";
 import { check, expectStatus, StepFailure } from "../runner";
 
-/** How long the run's question takes answers. Long enough for the agent and app steps to finish. */
-export const ANSWER_WINDOW_SECONDS = 6 * 60;
+/**
+ * How long the run's question takes answers: long enough for someone to answer it on xp.live,
+ * for the chain to confirm that answer, and for the app steps to finish.
+ */
+export const ANSWER_WINDOW_SECONDS = 10 * 60;
+
+/** The run's question, unique to the run so the person answering it can find it. */
+export function questionText(ctx: RunContext): string {
+  return `Test run ${ctx.runId}: will this question resolve yes?`;
+}
 
 const POLL_MS = 5_000;
 /** A contract deploys in about a minute; allow for a slow chain. */
@@ -44,17 +52,14 @@ export async function checkKeys(ctx: RunContext): Promise<void> {
   });
 
   await runner.step("a call without the scope it needs is refused: 403 MISSING_SCOPE", async () => {
-    // The asker's key doesn't hold entries:create, so it may not answer. The scope is checked
-    // before the question is looked up, so any question id shows it.
-    const res = await api.request("POST", `v1/predictions/${crypto.randomUUID()}/answers`, {
-      token: config.askerKey,
-      idempotencyKey: writeKey(ctx, "missing-scope"),
-      body: { side: "yes", stake_minor: 1_000_000 },
-    });
+    // The other creator's key doesn't hold stream:credentials:read.
+    const res = await api.request("GET", "v1/stream/credentials", { token: config.otherKey });
     const body = expectStatus(res, 403, "MISSING_SCOPE");
     check(
-      isRecord(body) && isRecord(body["error"]) && body["error"]["scope"] === "entries:create",
-      "the refusal doesn't name entries:create",
+      isRecord(body) &&
+        isRecord(body["error"]) &&
+        body["error"]["scope"] === "stream:credentials:read",
+      "the refusal doesn't name stream:credentials:read",
     );
   });
 
@@ -75,7 +80,7 @@ export async function askQuestion(ctx: RunContext): Promise<Question | undefined
       token: config.askerKey,
       idempotencyKey: writeKey(ctx, "ask"),
       body: {
-        question: `Test run ${ctx.runId}: will this question resolve yes?`,
+        question: questionText(ctx),
         closes_in_seconds: ANSWER_WINDOW_SECONDS,
       },
     });
@@ -102,7 +107,7 @@ export async function askQuestion(ctx: RunContext): Promise<Question | undefined
         token: config.askerKey,
         idempotencyKey: writeKey(ctx, "ask"),
         body: {
-          question: `Test run ${ctx.runId}: will this question resolve yes?`,
+          question: questionText(ctx),
           closes_in_seconds: ANSWER_WINDOW_SECONDS,
         },
       });
@@ -226,18 +231,18 @@ export async function checkAskerRefusals(
   );
 }
 
-/** Step 9: refusals for a user who isn't the question's owner. */
+/** Step 9: refusals for another creator, who doesn't own the question. */
 export async function checkOutsiderRefusals(
   ctx: RunContext,
   question: Question | undefined,
 ): Promise<void> {
   const { api, runner, config } = ctx;
 
-  await runner.step("a user with no live channel can't ask a question", async () => {
+  await runner.step("a creator with no live channel can't ask a question", async () => {
     const res = await api.request("POST", "v1/predictions", {
-      token: config.agentKey,
-      idempotencyKey: writeKey(ctx, "agent-ask"),
-      body: { question: `Test run ${ctx.runId}: the agent asks?`, closes_in_seconds: 120 },
+      token: config.otherKey,
+      idempotencyKey: writeKey(ctx, "other-ask"),
+      body: { question: `Test run ${ctx.runId}: the other creator asks?`, closes_in_seconds: 120 },
     });
     const code = errorCode(res.body);
     const refused =
@@ -250,14 +255,14 @@ export async function checkOutsiderRefusals(
   });
 
   if (question === undefined) {
-    runner.skip("another user can't post the result", "the run has no question");
+    runner.skip("another creator can't post the result", "the run has no question");
     return;
   }
   await runner.step(
-    "another user can't post the result: 403 CANNOT_RESOLVE_PREDICTION_MARKET",
+    "another creator can't post the result: 403 CANNOT_RESOLVE_PREDICTION_MARKET",
     async () => {
       const res = await api.request("POST", `v1/predictions/${question.id}/result`, {
-        token: config.agentKey,
+        token: config.otherKey,
         idempotencyKey: writeKey(ctx, "outsider-result"),
         body: { outcome: "no" },
       });
