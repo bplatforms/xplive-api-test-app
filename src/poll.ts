@@ -1,10 +1,12 @@
-export interface PollOptions {
+export interface PollOptions<T> {
   /** How long to wait between reads. The API asks for every few seconds at most. */
   readonly intervalMs: number;
   /** When to give up. */
   readonly timeoutMs: number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
+  /** Called with every value read, for progress output. */
+  readonly onRead?: (value: T) => void;
 }
 
 export type PollResult<T> =
@@ -18,7 +20,7 @@ export type PollResult<T> =
 export async function pollUntil<T>(
   read: () => Promise<T>,
   done: (value: T) => boolean,
-  options: PollOptions,
+  options: PollOptions<T>,
 ): Promise<PollResult<T>> {
   const sleep = options.sleep ?? Bun.sleep;
   const now = options.now ?? Date.now;
@@ -26,6 +28,7 @@ export async function pollUntil<T>(
   let last: T | undefined;
   for (;;) {
     last = await read();
+    options.onRead?.(last);
     if (done(last)) return { ok: true, value: last };
     if (now() + options.intervalMs > deadline) return { ok: false, last };
     await sleep(options.intervalMs);

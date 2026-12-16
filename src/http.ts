@@ -25,6 +25,9 @@ export interface ApiClient {
   request(method: string, path: string, options?: RequestOptions): Promise<ApiResponse>;
 }
 
+/** How long one request may take before it is abandoned. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 /** A client for `baseUrl`, using `fetchImpl` so tests can answer without a network. */
 export function createClient(baseUrl: string, fetchImpl: typeof fetch = fetch): ApiClient {
   return {
@@ -47,6 +50,7 @@ export function createClient(baseUrl: string, fetchImpl: typeof fetch = fetch): 
       const res = await fetchImpl(url, {
         method,
         headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         ...(body === undefined ? {} : { body }),
       });
       return { status: res.status, headers: res.headers, body: await readJson(res) };

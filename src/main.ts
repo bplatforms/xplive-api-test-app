@@ -1,6 +1,15 @@
 import { readConfig } from "./config";
-import { createClient, isRecord } from "./http";
-import { check, createRunner, expectStatus, summarize } from "./runner";
+import type { RunContext } from "./context";
+import { createClient } from "./http";
+import { createRunner, summarize } from "./runner";
+import {
+  askQuestion,
+  checkAskerRefusals,
+  checkKeys,
+  checkOutsiderRefusals,
+  readWhileOpen,
+  resolveQuestion,
+} from "./steps/asker";
 
 /*
  * Bun reads `.env` from the working directory on its own, so `bun run start` needs nothing more.
@@ -16,19 +25,36 @@ if (!config.ok) {
   process.exit(2);
 }
 
-const { apiUrl, askerKey } = config.config;
-const api = createClient(apiUrl);
-const runner = createRunner();
+const ctx: RunContext = {
+  config: config.config,
+  api: createClient(config.config.apiUrl),
+  runner: createRunner(),
+  runId: new Date()
+    .toISOString()
+    .replace(/[-:.TZ]/g, "")
+    .slice(0, 14),
+  note: (line) => console.log(`        … ${line}`),
+};
 
-console.log(`Prediction API test run against ${apiUrl}`);
+console.log(`Prediction API test run ${ctx.runId} against ${ctx.config.apiUrl}`);
+const started = Date.now();
 
-runner.section("Connection");
-await runner.step("the asker's key identifies its user and scopes", async () => {
-  const body = expectStatus(await api.request("GET", "v1/api-key", { token: askerKey }), 200);
-  check(isRecord(body) && typeof body["user_id"] === "string", "no user_id in the answer");
-  check(Array.isArray(body["scopes"]), "no scopes in the answer");
-});
+await checkKeys(ctx);
+const question = await askQuestion(ctx);
+if (question === undefined) {
+  ctx.runner.skip("reading the question", "the question never opened");
+} else {
+  await readWhileOpen(ctx, question);
+}
+await checkAskerRefusals(ctx, question);
+await checkOutsiderRefusals(ctx, question);
+if (question === undefined) {
+  ctx.runner.skip("posting the result", "the question never opened");
+} else {
+  await resolveQuestion(ctx, question);
+}
 
-const summary = summarize(runner.records);
+const summary = summarize(ctx.runner.records);
 for (const line of summary.lines) console.log(line);
+console.log(`The run took ${Math.round((Date.now() - started) / 60_000)} min.`);
 process.exit(summary.passed ? 0 : 1);
