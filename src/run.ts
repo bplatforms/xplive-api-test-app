@@ -21,11 +21,13 @@ export async function runAllSteps(ctx: RunContext): Promise<void> {
     ctx.runner.skip("the answers on the question", "the question never opened");
   } else {
     await readWhileOpen(ctx, question);
-    await readAnswers(ctx, question);
   }
+  // Before any pause: the early-result refusal needs the question still taking answers, and a
+  // pause for a person can outlast its answer window.
+  await checkAskerRefusals(ctx, question);
+  if (question !== undefined) await readAnswers(ctx, question);
   const app = await useApp(ctx);
   await stopTheGame(ctx, app);
-  await checkAskerRefusals(ctx, question);
   if (question === undefined) {
     ctx.runner.skip("posting the result", "the question never opened");
   } else {

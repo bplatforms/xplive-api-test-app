@@ -10,6 +10,9 @@ import { check, expectStatus, StepFailure } from "../runner";
  */
 export const ANSWER_WINDOW_SECONDS = 10 * 60;
 
+/** How much of the answer window must be left to try a result early without it being accepted. */
+const EARLY_RESULT_MARGIN_MS = 30_000;
+
 /** The run's question, unique to the run so the person answering it can find it. */
 export function questionText(ctx: RunContext): string {
   return `Test run ${ctx.runId}: will this question resolve yes?`;
@@ -215,21 +218,28 @@ export async function checkAskerRefusals(
     expectStatus(res, 404, "QUESTION_NOT_FOUND");
   });
 
+  const earlyName =
+    "a result before answers close is refused: 412 PREDICTION_MARKET_NOT_PROPOSABLE";
   if (question === undefined) {
-    runner.skip("a result before answers close is refused", "the run has no question");
+    runner.skip(earlyName, "the run has no question");
     return;
   }
-  await runner.step(
-    "a result before answers close is refused: 412 PREDICTION_MARKET_NOT_PROPOSABLE",
-    async () => {
-      const res = await api.request("POST", `v1/predictions/${question.id}/result`, {
-        token: config.askerKey,
-        idempotencyKey: writeKey(ctx, "early-result"),
-        body: { outcome: "yes" },
-      });
-      expectStatus(res, 412, "PREDICTION_MARKET_NOT_PROPOSABLE");
-    },
-  );
+  // Posting once answers have closed is accepted, and would post the run's real result early.
+  if (question.closesAt.getTime() - Date.now() < EARLY_RESULT_MARGIN_MS) {
+    runner.skip(
+      earlyName,
+      "answers have already closed (or are about to), so the refusal can't be shown",
+    );
+    return;
+  }
+  await runner.step(earlyName, async () => {
+    const res = await api.request("POST", `v1/predictions/${question.id}/result`, {
+      token: config.askerKey,
+      idempotencyKey: writeKey(ctx, "early-result"),
+      body: { outcome: "yes" },
+    });
+    expectStatus(res, 412, "PREDICTION_MARKET_NOT_PROPOSABLE");
+  });
 }
 
 /** Steps 3 and 4, second half: wait for the close, post the result, follow it to final. */
