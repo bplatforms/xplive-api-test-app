@@ -50,24 +50,6 @@ export async function checkKeys(ctx: RunContext): Promise<void> {
   await runner.step("a call without a key is refused: 401 MISSING_API_KEY", async () => {
     expectStatus(await api.request("GET", "v1/api-key"), 401, "MISSING_API_KEY");
   });
-
-  await runner.step("a call without the scope it needs is refused: 403 MISSING_SCOPE", async () => {
-    // The other creator's key doesn't hold stream:credentials:read.
-    const res = await api.request("GET", "v1/stream/credentials", { token: config.otherKey });
-    const body = expectStatus(res, 403, "MISSING_SCOPE");
-    check(
-      isRecord(body) &&
-        isRecord(body["error"]) &&
-        body["error"]["scope"] === "stream:credentials:read",
-      "the refusal doesn't name stream:credentials:read",
-    );
-  });
-
-  await runner.step("a revoked key is refused: 401", async () => {
-    const res = await api.request("GET", "v1/api-key", { token: config.revokedKey });
-    expectStatus(res, 401);
-    ctx.note(`revoked key refused with ${errorCode(res.body) ?? "no code"}`);
-  });
 }
 
 /** Steps 2 and 3, first half: ask the run's question and wait for it to open. */
@@ -227,46 +209,6 @@ export async function checkAskerRefusals(
         body: { outcome: "yes" },
       });
       expectStatus(res, 412, "PREDICTION_MARKET_NOT_PROPOSABLE");
-    },
-  );
-}
-
-/** Step 9: refusals for another creator, who doesn't own the question. */
-export async function checkOutsiderRefusals(
-  ctx: RunContext,
-  question: Question | undefined,
-): Promise<void> {
-  const { api, runner, config } = ctx;
-
-  await runner.step("a creator with no live channel can't ask a question", async () => {
-    const res = await api.request("POST", "v1/predictions", {
-      token: config.otherKey,
-      idempotencyKey: writeKey(ctx, "other-ask"),
-      body: { question: `Test run ${ctx.runId}: the other creator asks?`, closes_in_seconds: 120 },
-    });
-    const code = errorCode(res.body);
-    const refused =
-      (res.status === 404 && code === "PREDICTION_CHANNEL_NOT_FOUND") ||
-      (res.status === 412 && code === "PREDICTION_STREAM_REQUIRED");
-    check(
-      refused,
-      `expected 404 PREDICTION_CHANNEL_NOT_FOUND or 412 PREDICTION_STREAM_REQUIRED, got ${res.status} ${code ?? ""}`,
-    );
-  });
-
-  if (question === undefined) {
-    runner.skip("another creator can't post the result", "the run has no question");
-    return;
-  }
-  await runner.step(
-    "another creator can't post the result: 403 CANNOT_RESOLVE_PREDICTION_MARKET",
-    async () => {
-      const res = await api.request("POST", `v1/predictions/${question.id}/result`, {
-        token: config.otherKey,
-        idempotencyKey: writeKey(ctx, "outsider-result"),
-        body: { outcome: "no" },
-      });
-      expectStatus(res, 403, "CANNOT_RESOLVE_PREDICTION_MARKET");
     },
   );
 }

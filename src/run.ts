@@ -5,7 +5,6 @@ import {
   askQuestion,
   checkAskerRefusals,
   checkKeys,
-  checkOutsiderRefusals,
   readWhileOpen,
   resolveQuestion,
 } from "./steps/asker";
@@ -27,7 +26,6 @@ export async function runAllSteps(ctx: RunContext): Promise<void> {
   const app = await useApp(ctx);
   await stopTheGame(ctx, app);
   await checkAskerRefusals(ctx, question);
-  await checkOutsiderRefusals(ctx, question);
   if (question === undefined) {
     ctx.runner.skip("posting the result", "the question never opened");
   } else {

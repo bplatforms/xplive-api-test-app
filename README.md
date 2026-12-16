@@ -13,15 +13,15 @@ The API is for creators: only a creator can hold an API key or register an OAuth
 
 | # | Feature | What the run checks |
 |---|---|---|
-| 1 | API keys and scopes | A key reads who it is. No key gets 401, a missing scope gets 403 `MISSING_SCOPE`, a revoked key gets 401. |
+| 1 | API keys and scopes | The key reads who it is and holds the scopes the run needs. No key gets 401. |
 | 2 | Asking a question | The asker asks a yes/no question (202 `pending`). A retry with the same `Idempotency-Key` replays it. The question opens once its contract is deployed. |
 | 3 | Reading a question | While open it has no result; it is in the asker's list. Later it reads `closed`, then `proposed`, then `final`. |
 | 4 | Posting the result | After answers close the asker posts `yes`. A second result gets 409. The result becomes final after the challenge window. |
 | 5 | Stream credentials | The asker reads the channel's ingest endpoint and stream key. The key is never shown. |
 | 6 | OAuth2 apps | The app gets a token as its developer and, after you sign in, as a user. With the user's token it lists questions, asks one, and reads the answers on it. |
-| 7 | Answers on the question | The asker reads the answers, totalled per side. Another creator can't (404). The API can't place an answer (404). You answer once on xp.live, and the totals count it. |
+| 7 | Answers on the question | The asker reads the answers, totalled per side. The API can't place an answer (404). You answer once on xp.live, and the totals count it. |
 | 8 | Abuse controls | The app's next question gets 409 `PREDICTION_APP_TOO_MANY_OPEN`. After staff stop the app, its token gets 401 `APP_DISABLED` and its question is voided. |
-| 9 | Error cases | A malformed request gets 400, no `Idempotency-Key` gets 400, an unknown question gets 404, a result before answers close gets 412. A creator with no live channel can't ask, and a creator who isn't the resolver can't post a result. |
+| 9 | Error cases | A malformed request gets 400, no `Idempotency-Key` gets 400, an unknown question gets 404, a result before answers close gets 412. |
 
 A full run takes about **45 minutes**. Every question is a contract on Polygon: it takes about a minute to deploy, and a posted result waits out a 30-minute challenge window before it is final. That window is the contract's minimum and can't be shortened.
 
@@ -31,23 +31,16 @@ The run asks **two questions**: one by the asker's key, and one by the OAuth app
 
 All of this is on staging, whose API is `https://api.xplive.dev`.
 
-### Three accounts
+### Two accounts
 
 - **The asker** is a **creator** who owns a channel. That channel must be **live for the whole run**: broadcast to it, or have staff open a loop session for it (**Admin → Channels → the channel → Start loop session**).
-- **The other creator** is a second **creator** account whose channel is **not** live during the run. The run uses it to check what a creator may not do with someone else's question.
-- **Someone to answer** in step 7: any account other than the asker, with test USDC (**Wallet → Add funds → Get test USDC**; the first deposit asks it to confirm it is 18 or older). The other creator will do.
+- **Someone to answer** in step 7: any account other than the asker, with test USDC (**Wallet → Add funds → Get test USDC**; the first deposit asks it to confirm it is 18 or older). You can leave this step out by typing `skip` when the run asks.
 
-A new account is a viewer. Staff make it a creator; a viewer can't create keys or apps.
+A new account is a viewer. Staff make the asker a creator; a viewer can't create keys or apps.
 
-### Three API keys
+### The API key
 
-Create keys on **Studio → Developer → Create an API key**. A key is shown once; copy it straight into `.env`.
-
-| Variable | Created by | Scopes to tick | Notes |
-|---|---|---|---|
-| `XP_ASKER_KEY` | the asker | Read questions, Ask questions, Post results, Read your stream key | |
-| `XP_REVOKED_KEY` | either creator | any | Copy it, then click **Revoke** on it. It stays revoked, so this is a one-time setup. |
-| `XP_OTHER_KEY` | the other creator | Read questions, Ask questions, Post results | **Not** "Read your stream key": step 1 checks that it is refused. |
+As the asker, create a key on **Studio → Developer → Create an API key**, ticking **Read questions**, **Ask questions**, **Post results** and **Read your stream key**. It is shown once; copy it straight into `.env` as `XP_ASKER_KEY`.
 
 ### The OAuth app
 
@@ -72,7 +65,7 @@ Fill in every value. `.env` is ignored by git and kept out of the Docker image; 
 | Variable | Value |
 |---|---|
 | `XP_API_URL` | `https://api.xplive.dev` |
-| `XP_ASKER_KEY`, `XP_REVOKED_KEY`, `XP_OTHER_KEY` | the three keys above |
+| `XP_ASKER_KEY` | the key above |
 | `XP_APP_CLIENT_ID`, `XP_APP_CLIENT_SECRET` | from registering the app |
 | `XP_APP_REDIRECT_URI` | the app's return address, exactly as registered |
 

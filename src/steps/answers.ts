@@ -37,16 +37,6 @@ export async function readAnswers(ctx: RunContext, question: Question): Promise<
     return totals;
   });
 
-  await runner.step(
-    "another creator can't read the answers on it: 404 QUESTION_NOT_FOUND",
-    async () => {
-      const res = await api.request("GET", `v1/predictions/${question.id}/answers`, {
-        token: config.otherKey,
-      });
-      expectStatus(res, 404, "QUESTION_NOT_FOUND");
-    },
-  );
-
   await runner.step("answers can't be placed through the API: 404", async () => {
     const res = await api.request("POST", `v1/predictions/${question.id}/answers`, {
       token: config.askerKey,

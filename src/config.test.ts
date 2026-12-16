@@ -4,8 +4,6 @@ import { readConfig } from "./config";
 const FULL = {
   XP_API_URL: "https://api.xplive.dev/",
   XP_ASKER_KEY: "xp_asker",
-  XP_REVOKED_KEY: "xp_revoked",
-  XP_OTHER_KEY: "xp_other",
   XP_APP_CLIENT_ID: "client",
   XP_APP_CLIENT_SECRET: "xpcs_secret",
   XP_APP_REDIRECT_URI: "https://game.example.com/callback",
@@ -19,8 +17,6 @@ describe("readConfig", () => {
       config: {
         apiUrl: "https://api.xplive.dev",
         askerKey: "xp_asker",
-        revokedKey: "xp_revoked",
-        otherKey: "xp_other",
         app: {
           clientId: "client",
           clientSecret: "xpcs_secret",
@@ -31,10 +27,10 @@ describe("readConfig", () => {
   });
 
   test("names every missing or malformed variable at once", () => {
-    const result = readConfig({ ...FULL, XP_OTHER_KEY: " ", XP_API_URL: "api.xplive.dev" });
+    const result = readConfig({ ...FULL, XP_ASKER_KEY: " ", XP_API_URL: "api.xplive.dev" });
     expect(result).toEqual({
       ok: false,
-      problems: ["XP_OTHER_KEY is not set", "XP_API_URL is not an http(s) URL"],
+      problems: ["XP_ASKER_KEY is not set", "XP_API_URL is not an http(s) URL"],
     });
   });
 });
