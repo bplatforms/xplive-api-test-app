@@ -7,6 +7,7 @@
   "packageManager": "bun@1.4.4",
   "scripts": {
     "start": "bun run src/main.ts",
+    "ui": "bun run src/server.ts",
     "test": "bun test src",
     "typecheck": "tsc --noEmit",
     "lint": "biome check",

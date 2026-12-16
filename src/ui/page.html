@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prediction API test app</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --card: #fff; --text: #16181d; --muted: #646b78; --line: #e3e6eb;
+    --pass: #16803c; --fail: #c62828; --skip: #9a6700; --run: #2457c5; --accent: #2457c5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #171a21; --text: #e8eaee; --muted: #9aa1ad; --line: #272c36;
+      --pass: #4cc779; --fail: #ff6b6b; --skip: #e3b341; --run: #7aa2ff; --accent: #7aa2ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 160px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .muted { color: var(--muted); }
+  code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer;
+    background: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; margin-top: 18px; }
+  .problems { border-color: var(--fail); }
+  .problems li { color: var(--fail); }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+    margin: 22px 0 6px; }
+  ol.steps { list-style: none; margin: 0; padding: 0; }
+  .step { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; padding: 7px 0;
+    border-top: 1px solid var(--line); }
+  .step:first-child { border-top: 0; }
+  .badge { font: 600 11px/20px ui-monospace, Menlo, monospace; text-align: center;
+    border-radius: 5px; height: 20px; margin-top: 1px; }
+  .pass .badge { color: var(--pass); background: color-mix(in srgb, var(--pass) 14%, transparent); }
+  .fail .badge { color: var(--fail); background: color-mix(in srgb, var(--fail) 14%, transparent); }
+  .skip .badge { color: var(--skip); background: color-mix(in srgb, var(--skip) 16%, transparent); }
+  .running .badge { color: var(--run); background: color-mix(in srgb, var(--run) 14%, transparent);
+    animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .ms { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .detail { grid-column: 2 / 4; white-space: pre-wrap; color: var(--fail); font-size: 13px;
+    font-family: ui-monospace, Menlo, monospace; }
+  .skip .detail { color: var(--muted); font-family: inherit; }
+  .note { grid-column: 2 / 4; color: var(--muted); font-size: 13px; }
+  .summary { font-weight: 600; }
+  .summary.ok { border-color: var(--pass); color: var(--pass); }
+  .summary.bad { border-color: var(--fail); color: var(--fail); }
+  #ask { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card);
+    border-top: 2px solid var(--accent); box-shadow: 0 -8px 24px rgb(0 0 0 / .12); }
+  #ask[hidden] { display: none; }
+  #ask .inner { max-width: 860px; margin: 0 auto; padding: 16px 20px; }
+  #ask .prompt { white-space: pre-wrap; margin: 0 0 10px; overflow-wrap: anywhere; }
+  #ask form { display: flex; gap: 8px; }
+  #ask input { flex: 1; font: inherit; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Prediction API test app</h1>
+      <div class="muted">Calls every feature of the xp.live Prediction API, the way an outside developer would.</div>
+      <div class="muted" id="target"></div>
+    </div>
+    <button type="button" id="run" disabled>Run</button>
+  </header>
+
+  <div class="card problems" id="problems" hidden>
+    <strong>The run can't start until <code>.env</code> is complete:</strong>
+    <ul id="problem-list"></ul>
+  </div>
+
+  <div class="card" id="intro">
+    A run takes about 45 minutes, most of it waiting for the result's challenge window. It stops
+    three times for you: to answer the question on xp.live, to approve the OAuth app, and for staff
+    to reject the app. Each pause shows up at the bottom of this page.
+  </div>
+
+  <div id="log"></div>
+  <div class="card summary" id="summary" hidden></div>
+</main>
+
+<div id="ask" hidden>
+  <div class="inner">
+    <p class="prompt" id="ask-prompt"></p>
+    <form id="ask-form">
+      <input id="ask-input" autocomplete="off" placeholder="Paste here, or leave empty and press Send">
+      <button type="submit">Send</button>
+    </form>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const log = $("log");
+  let list = null;
+  let askId = null;
+  const rows = new Map();
+  let source = null;
+
+  async function post(path, body) {
+    return fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-app": "1" },
+      body: JSON.stringify(body ?? {}),
+    });
+  }
+
+  function textWithLinks(text) {
+    const fragment = document.createDocumentFragment();
+    for (const part of text.split(/(https?:\/\/\S+)/)) {
+      if (/^https?:\/\//.test(part)) {
+        const a = document.createElement("a");
+        a.href = part; a.textContent = part; a.target = "_blank"; a.rel = "noopener";
+        fragment.append(a);
+      } else fragment.append(part);
+    }
+    return fragment;
+  }
+
+  function ensureList() {
+    if (list === null) {
+      list = document.createElement("ol");
+      list.className = "steps card";
+      log.append(list);
+    }
+    return list;
+  }
+
+  function stepRow(name) {
+    const li = document.createElement("li");
+    li.className = "step running";
+    li.innerHTML = '<span class="badge">RUN</span><span class="name"></span><span class="ms"></span>';
+    li.querySelector(".name").textContent = name;
+    ensureList().append(li);
+    rows.set(name, li);
+    return li;
+  }
+
+  function finish(record) {
+    const li = rows.get(record.name) ?? stepRow(record.name);
+    rows.delete(record.name);
+    li.className = `step ${record.outcome}`;
+    li.querySelector(".badge").textContent = record.outcome.toUpperCase();
+    if (record.outcome !== "skip") {
+      li.querySelector(".ms").textContent =
+        record.ms < 1000 ? `${record.ms} ms` : `${(record.ms / 1000).toFixed(1)} s`;
+    }
+    if (record.detail) {
+      const detail = document.createElement("div");
+      detail.className = "detail";
+      detail.textContent = record.detail;
+      li.append(detail);
+    }
+  }
+
+  function handle(event) {
+    switch (event.kind) {
+      case "run":
+        log.replaceChildren(); list = null; rows.clear();
+        $("summary").hidden = true; $("intro").hidden = true;
+        $("target").textContent = `Run ${event.runId} against ${event.apiUrl}`;
+        $("run").disabled = true;
+        break;
+      case "section": {
+        const h = document.createElement("h2");
+        h.textContent = event.title;
+        log.append(h);
+        list = null;
+        break;
+      }
+      case "start": stepRow(event.name); break;
+      case "end": finish(event.record); break;
+      case "note": {
+        const host = [...rows.values()].at(-1) ?? ensureList().lastElementChild;
+        if (!host) break;
+        const note = document.createElement("div");
+        note.className = "note";
+        note.textContent = `… ${event.text}`;
+        host.append(note);
+        break;
+      }
+      case "ask":
+        askId = event.id;
+        $("ask-prompt").replaceChildren(textWithLinks(event.prompt));
+        $("ask-input").value = "";
+        $("ask").hidden = false;
+        $("ask-input").focus();
+        break;
+      case "answered":
+        if (askId === event.id) { askId = null; $("ask").hidden = true; }
+        break;
+      case "done": {
+        const summary = $("summary");
+        summary.hidden = false;
+        summary.className = `card summary ${event.passed ? "ok" : "bad"}`;
+        summary.textContent = event.lines.join(" — ");
+        $("run").disabled = false;
+        break;
+      }
+      case "crashed": {
+        const summary = $("summary");
+        summary.hidden = false;
+        summary.className = "card summary bad";
+        summary.textContent = `The run stopped: ${event.message}`;
+        $("run").disabled = false;
+        break;
+      }
+    }
+  }
+
+  function listen() {
+    source?.close();
+    source = new EventSource("/events");
+    source.onmessage = (message) => handle(JSON.parse(message.data));
+  }
+
+  $("run").addEventListener("click", async () => {
+    $("run").disabled = true;
+    const res = await post("/run");
+    if (res.status !== 202) { $("run").disabled = false; return; }
+    listen();
+  });
+
+  $("ask-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (askId === null) return;
+    await post("/reply", { id: askId, text: $("ask-input").value });
+  });
+
+  (async () => {
+    const state = await (await fetch("/state")).json();
+    if (state.apiUrl) $("target").textContent = `Against ${state.apiUrl}`;
+    if (state.problems.length > 0) {
+      $("problems").hidden = false;
+      for (const problem of state.problems) {
+        const li = document.createElement("li");
+        li.textContent = problem;
+        $("problem-list").append(li);
+      }
+      return;
+    }
+    $("run").disabled = state.running;
+    listen();
+  })();
+</script>
+</body>
+</html>

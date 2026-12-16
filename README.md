@@ -1,11 +1,13 @@
 # xp.live Prediction API test app
 
-One program that uses every feature of the xp.live Prediction API, the way an outside developer would. It talks to the API only over plain HTTP, with an API key or an OAuth token, and prints PASS or FAIL for every step.
+One program that uses every feature of the xp.live Prediction API, the way an outside developer would. It talks to the API only over plain HTTP, with an API key or an OAuth token, and shows PASS or FAIL for every step, on a web page or in the terminal.
 
 It does two jobs:
 
 - **A test.** Run it against staging to prove the whole API works end to end.
 - **An example.** Each step is a few `fetch` calls you can copy into your own program. The reference for every route is the API docs at `<api>/v1/docs`.
+
+The API is for creators: only a creator can hold an API key or register an OAuth app. It asks questions, reads them and posts results, but it never answers one. Answers are placed only on xp.live, and the API reads how a question was answered, totalled per side.
 
 ## What a run does
 
@@ -15,40 +17,41 @@ It does two jobs:
 | 2 | Asking a question | The asker asks a yes/no question (202 `pending`). A retry with the same `Idempotency-Key` replays it. The question opens once its contract is deployed. |
 | 3 | Reading a question | While open it has no result; it is in the asker's list. Later it reads `closed`, then `proposed`, then `final`. |
 | 4 | Posting the result | After answers close the asker posts `yes`. A second result gets 409. The result becomes final after the challenge window. |
-| 5 | Stream credentials | The asker reads the channel's ingest endpoint and stream key. The key is never printed. |
-| 6 | OAuth2 apps | The app gets a token as its developer and, after you sign in, as a user. With the user's token it lists questions and asks one; it may not answer (403 `API_KEY_REQUIRED`). |
-| 7 | Answering | A second user's agent finds the question, answers 1 USDC, and a second answer past the key's limit gets 409. The answer is confirmed on chain, and after the result it pays out. |
+| 5 | Stream credentials | The asker reads the channel's ingest endpoint and stream key. The key is never shown. |
+| 6 | OAuth2 apps | The app gets a token as its developer and, after you sign in, as a user. With the user's token it lists questions, asks one, and reads the answers on it. |
+| 7 | Answers on the question | The asker reads the answers, totalled per side. Another creator can't (404). The API can't place an answer (404). You answer once on xp.live, and the totals count it. |
 | 8 | Abuse controls | The app's next question gets 409 `PREDICTION_APP_TOO_MANY_OPEN`. After staff stop the app, its token gets 401 `APP_DISABLED` and its question is voided. |
-| 9 | Error cases | A malformed request gets 400, no `Idempotency-Key` gets 400, an unknown question gets 404, a result before answers close gets 412. A user with no live channel can't ask, and a user who isn't the resolver can't post a result. |
+| 9 | Error cases | A malformed request gets 400, no `Idempotency-Key` gets 400, an unknown question gets 404, a result before answers close gets 412. A creator with no live channel can't ask, and a creator who isn't the resolver can't post a result. |
 
-A full run takes about **40 minutes**. Every question is a contract on Polygon: it takes about a minute to deploy, and a posted result waits out a 30-minute challenge window before it is final. That window is the contract's minimum and can't be shortened.
+A full run takes about **45 minutes**. Every question is a contract on Polygon: it takes about a minute to deploy, and a posted result waits out a 30-minute challenge window before it is final. That window is the contract's minimum and can't be shortened.
 
-The run asks **two questions**: one by the asker's key, and one by the OAuth app. It stakes **1 test USDC**, which comes back as the payout.
+The run asks **two questions**: one by the asker's key, and one by the OAuth app. It stakes nothing itself; the one answer in step 7 is yours, placed on xp.live.
 
 ## Before the first run (once)
 
 All of this is on staging, whose API is `https://api.xplive.dev`.
 
-### Two accounts
+### Three accounts
 
-The run needs two people, because whoever asks a question may not answer it.
+- **The asker** is a **creator** who owns a channel. That channel must be **live for the whole run**: broadcast to it, or have staff open a loop session for it (**Admin → Channels → the channel → Start loop session**).
+- **The other creator** is a second **creator** account whose channel is **not** live during the run. The run uses it to check what a creator may not do with someone else's question.
+- **Someone to answer** in step 7: any account other than the asker, with test USDC (**Wallet → Add funds → Get test USDC**; the first deposit asks it to confirm it is 18 or older). The other creator will do.
 
-- **The asker** owns a channel. That channel must be **live for the whole run**: broadcast to it, or have staff open a loop session for it (**Admin → Channels → the channel → Start loop session**).
-- **The agent** is a second account that answers. It needs money to stake: sign in as it and use **Wallet → Add funds → Get test USDC**. The first deposit also asks it to confirm it is 18 or older.
+A new account is a viewer. Staff make it a creator; a viewer can't create keys or apps.
 
 ### Three API keys
 
-Create keys on **Settings → Developer → Create an API key**. A key is shown once; copy it straight into `.env`.
+Create keys on **Studio → Developer → Create an API key**. A key is shown once; copy it straight into `.env`.
 
 | Variable | Created by | Scopes to tick | Notes |
 |---|---|---|---|
 | `XP_ASKER_KEY` | the asker | Read questions, Ask questions, Post results, Read your stream key | |
-| `XP_REVOKED_KEY` | anyone | any | Copy it, then click **Revoke** on it. It stays revoked, so this is a one-time setup. |
-| `XP_AGENT_KEY` | the agent | Answer questions with your money, Read questions, Ask questions, Post results | Spending limits: **1** USDC on one question, **5** USDC in any 24 hours. |
+| `XP_REVOKED_KEY` | either creator | any | Copy it, then click **Revoke** on it. It stays revoked, so this is a one-time setup. |
+| `XP_OTHER_KEY` | the other creator | Read questions, Ask questions, Post results | **Not** "Read your stream key": step 1 checks that it is refused. |
 
 ### The OAuth app
 
-1. Sign in as **the asker** and go to **Settings → Developer → Register an OAuth app**.
+1. Sign in as **the asker** and go to **Studio → Developer → Register an OAuth app**.
 2. Give it any name and address, and a return address that is https on a real host (for example `https://example.com/callback`). The page at that address doesn't need to work: you only copy the address you land on.
 3. Tick **Read questions** and **Ask questions** both for what it may ask users and for what it may do as its developer.
 4. Copy the client ID and the secret (`xpcs_…`, shown once) into `.env`, with the return address.
@@ -69,40 +72,53 @@ Fill in every value. `.env` is ignored by git and kept out of the Docker image; 
 | Variable | Value |
 |---|---|
 | `XP_API_URL` | `https://api.xplive.dev` |
-| `XP_ASKER_KEY`, `XP_REVOKED_KEY`, `XP_AGENT_KEY` | the three keys above |
+| `XP_ASKER_KEY`, `XP_REVOKED_KEY`, `XP_OTHER_KEY` | the three keys above |
 | `XP_APP_CLIENT_ID`, `XP_APP_CLIENT_SECRET` | from registering the app |
 | `XP_APP_REDIRECT_URI` | the app's return address, exactly as registered |
 
 ## Running it
 
+### On a web page (recommended)
+
 With Bun (1.3 or later):
 
 ```bash
 bun install
-bun run start
+bun run ui
 ```
 
 Or with Docker:
 
 ```bash
 docker build -t xp-prediction-api-test-app .
-docker run --rm -it --env-file .env xp-prediction-api-test-app
+docker run --rm --env-file .env -p 127.0.0.1:4000:4000 xp-prediction-api-test-app
 ```
 
-Keep `-it`: the run stops twice for you. Write the values in `.env` without quotes, because Docker would keep them.
+Open http://localhost:4000 and press **Run**. Each step appears as it runs, with PASS, FAIL (what was expected and what came back) or SKIP (why). When the run needs you, a panel opens at the bottom of the page. Reloading the page shows the current run again; it doesn't start a new one.
 
-### The two pauses
+The page shows step names and outcomes only. The keys stay in the server process, which listens on this machine only.
 
-1. **Signing in through the app (step 6).** The run prints a link. Open it in a browser, sign in as **the asker**, tick **Ask questions** on the consent page and approve. You land on the app's return address. Copy that whole address from the browser's address bar, paste it into the run, and press Enter.
-2. **Stopping the app (step 8).** The run prints the app's client ID. Someone with staff access rejects that app in **Admin → OAuth apps**; then press Enter.
+### In the terminal
+
+```bash
+bun run start
+```
+
+Or `docker run --rm -it --env-file .env xp-prediction-api-test-app bun run src/main.ts`. Keep `-it`: the run reads your answers from the terminal. Write the values in `.env` without quotes, because Docker would keep them.
+
+### The three pauses
+
+1. **Answering the question (step 7).** Sign in on xp.live as any account other than the asker, open the asker's channel, and answer the run's question (its text starts with `Test run`) with any side and amount. Then press Send (or Enter). Type `skip` to leave the step out.
+2. **Signing in through the app (step 6).** The run shows a link. Open it, sign in as **the asker**, tick **Ask questions** on the consent page and approve. You land on the app's return address. Copy that whole address from the browser's address bar, paste it in, and send it.
+3. **Stopping the app (step 8).** The run shows the app's client ID. Someone with staff access rejects that app in **Admin → OAuth apps**; then press Send.
 
 ### After the run
 
 **Approve the app again** in **Admin → OAuth apps**, or the next run's app steps fail. Approving it again doesn't bring back the question its stop voided.
 
-### Reading the output
+### The result
 
-Each step prints `PASS`, `FAIL` with what was expected and what came back, or `SKIP` with the reason (a step it depends on failed). The run ends with a count, and exits with:
+The run ends with a count of passed, failed and skipped steps. In the terminal it exits with:
 
 | Exit code | Meaning |
 |---|---|
@@ -118,13 +134,15 @@ Set `XP_API_URL=http://localhost:3001` (from Docker: `http://host.docker.interna
 
 | File | What it holds |
 |---|---|
-| `src/main.ts` | The run, step by step. Start reading here. |
+| `src/run.ts` | Every step, in order. Start reading here. |
 | `src/steps/asker.ts` | Steps 1–5 and 9: the channel owner's calls. |
-| `src/steps/agent.ts` | Step 7: an agent answering with its own key. |
+| `src/steps/answers.ts` | Step 7: the answers on the question, totalled per side. |
 | `src/steps/app.ts` | Steps 6 and 8: an OAuth app's two tokens, its limit and its stop. |
 | `src/oauth.ts` | PKCE, the authorize link, and reading the code you paste back. |
 | `src/http.ts` | A `fetch` wrapper: bearer token, `Idempotency-Key`, JSON or form bodies. |
 | `src/questions.ts` | Reading a question from a response. |
+| `src/main.ts` | The run in a terminal. |
+| `src/server.ts`, `src/session.ts`, `src/ui/page.html` | The run as a web page: the local server, one run's events, and the page. |
 | `src/runner.ts`, `src/poll.ts`, `src/config.ts` | Step reporting, polling, and reading `.env`. |
 
 Checks for changes to this repo:

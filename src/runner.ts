@@ -30,37 +30,51 @@ export interface Runner {
   readonly records: readonly StepRecord[];
 }
 
+/** What the runner reports as it goes, for a display other than the terminal's lines. */
+export type RunnerEvent =
+  | { readonly kind: "section"; readonly title: string }
+  | { readonly kind: "start"; readonly name: string }
+  | { readonly kind: "end"; readonly record: StepRecord };
+
 export interface RunnerOptions {
   readonly print?: (line: string) => void;
   readonly now?: () => number;
+  readonly onEvent?: (event: RunnerEvent) => void;
 }
 
 export function createRunner(options: RunnerOptions = {}): Runner {
   const print = options.print ?? ((line: string) => console.log(line));
   const now = options.now ?? performance.now.bind(performance);
+  const emit = options.onEvent ?? (() => {});
   const records: StepRecord[] = [];
+  const record = (entry: StepRecord) => {
+    records.push(entry);
+    emit({ kind: "end", record: entry });
+  };
   return {
     records,
     section(title) {
+      emit({ kind: "section", title });
       print("");
       print(title);
     },
     skip(name, reason) {
-      records.push({ name, outcome: "skip", ms: 0, detail: reason });
+      record({ name, outcome: "skip", ms: 0, detail: reason });
       print(`  SKIP  ${name}: ${reason}`);
     },
     async step(name, run) {
       const started = now();
+      emit({ kind: "start", name });
       try {
         const value = await run();
         const ms = Math.round(now() - started);
-        records.push({ name, outcome: "pass", ms });
+        record({ name, outcome: "pass", ms });
         print(`  PASS  ${name} (${formatMs(ms)})`);
         return value;
       } catch (error) {
         const ms = Math.round(now() - started);
         const detail = error instanceof Error ? error.message : String(error);
-        records.push({ name, outcome: "fail", ms, detail });
+        record({ name, outcome: "fail", ms, detail });
         print(`  FAIL  ${name} (${formatMs(ms)})`);
         for (const line of detail.split("\n")) print(`        ${line}`);
         return undefined;

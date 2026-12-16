@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createRunner, expectStatus, StepFailure, summarize } from "./runner";
+import { createRunner, expectStatus, type RunnerEvent, StepFailure, summarize } from "./runner";
 
 function quietRunner() {
   const lines: string[] = [];
@@ -23,6 +23,22 @@ describe("createRunner", () => {
       ["depends on breaks", "skip"],
     ]);
     expect(lines).toContain("        expected 403, got 200");
+  });
+});
+
+describe("createRunner events", () => {
+  test("reports sections, each step's start and its record, skips included", async () => {
+    const events: RunnerEvent[] = [];
+    const runner = createRunner({ print: () => {}, now: () => 0, onEvent: (e) => events.push(e) });
+    runner.section("1. Keys");
+    await runner.step("passes", async () => 1);
+    runner.skip("skipped", "no question");
+    expect(events).toEqual([
+      { kind: "section", title: "1. Keys" },
+      { kind: "start", name: "passes" },
+      { kind: "end", record: { name: "passes", outcome: "pass", ms: 0 } },
+      { kind: "end", record: { name: "skipped", outcome: "skip", ms: 0, detail: "no question" } },
+    ]);
   });
 });
 
