@@ -95,7 +95,7 @@ The page shows step names and outcomes only. The keys stay in the server process
 
 http://localhost:4000/watch is what a developer might build on the API: the asker's channel video beside their ten newest questions. Each question shows its status, close time and result, the pot on each side with the odds it gives (before fees), and how many answers and people back each side. It refreshes every 10 seconds.
 
-The server reads `GET /v1/stream/playback`, `GET /v1/predictions` and `GET /v1/predictions/{id}/answers` with the asker's key; the page sees only what they return. The video plays the channel's live broadcast, a recording an admin loops on it, or a permitted Twitch channel in Twitch's player. Browsers without built-in HLS (Chrome, Firefox) load [hls.js](https://github.com/video-dev/hls.js) from jsDelivr to play it.
+The server reads `GET /v1/stream/playback`, `GET /v1/predictions` and `GET /v1/predictions/{id}/answers` with the asker's key; the page sees only what they return. The video plays the channel's live broadcast, a recording an admin loops on it, or a permitted Twitch channel in Twitch's player. The page plays the stream with [hls.js](https://github.com/video-dev/hls.js), loaded from jsDelivr, and falls back to the browser's own HLS player where hls.js can't run.
 
 ### In the terminal
 

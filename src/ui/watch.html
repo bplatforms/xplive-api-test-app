@@ -134,16 +134,15 @@
       video.addEventListener("loadedmetadata", () => { video.currentTime = startAt(); }, { once: true });
     }
     el("player").replaceChildren(video);
-    if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      video.src = url;
-      return;
-    }
-    try {
-      const Hls = await loadHlsJs();
+    // hls.js first: Chrome now answers "maybe" for HLS, then refuses an IVS stream.
+    const Hls = await loadHlsJs().catch(() => null);
+    if (Hls?.isSupported()) {
       hls = new Hls();
       hls.loadSource(url);
       hls.attachMedia(video);
-    } catch {
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = url;
+    } else {
       message("This browser can't play HLS, and hls.js could not be loaded.");
     }
   }
