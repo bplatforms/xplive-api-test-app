@@ -91,6 +91,12 @@ Open http://localhost:4000 and press **Run**. Each step appears as it runs, with
 
 The page shows step names and outcomes only. The keys stay in the server process, which listens on this machine only.
 
+### Watching your channel
+
+http://localhost:4000/watch is what a developer might build on the API: the asker's channel video beside their ten newest questions. Each question shows its status, close time and result, the pot on each side with the odds it gives (before fees), and how many answers and people back each side. It refreshes every 10 seconds.
+
+The server reads `GET /v1/stream/playback`, `GET /v1/predictions` and `GET /v1/predictions/{id}/answers` with the asker's key; the page sees only what they return. The video plays the channel's live broadcast, a recording an admin loops on it, or a permitted Twitch channel in Twitch's player. Browsers without built-in HLS (Chrome, Firefox) load [hls.js](https://github.com/video-dev/hls.js) from jsDelivr to play it.
+
 ### In the terminal
 
 ```bash
@@ -136,6 +142,7 @@ Set `XP_API_URL=http://localhost:3001` (from Docker: `http://host.docker.interna
 | `src/questions.ts` | Reading a question from a response. |
 | `src/main.ts` | The run in a terminal. |
 | `src/server.ts`, `src/session.ts`, `src/ui/page.html` | The run as a web page: the local server, one run's events, and the page. |
+| `src/watch.ts`, `src/ui/watch.html` | The watch page: the reads behind it, and the page with the video and the questions. |
 | `src/runner.ts`, `src/poll.ts`, `src/config.ts` | Step reporting, polling, and reading `.env`. |
 
 Checks for changes to this repo:

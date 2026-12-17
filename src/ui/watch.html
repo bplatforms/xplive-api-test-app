@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your channel — Prediction API test app</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --card: #fff; --text: #16181d; --muted: #646b78; --line: #e3e6eb;
+    --yes: #16803c; --no: #c62828; --accent: #2457c5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #171a21; --text: #e8eaee; --muted: #9aa1ad; --line: #272c36;
+      --yes: #4cc779; --no: #ff6b6b; --accent: #7aa2ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 20px 80px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+    margin: 0 0 8px; }
+  a { color: var(--accent); }
+  .muted { color: var(--muted); }
+  .layout { display: grid; gap: 20px; margin-top: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; }
+  .player { aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden;
+    display: grid; place-items: center; color: #c9ced8; text-align: center; padding: 0; }
+  .player video, .player iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .player p { padding: 0 24px; }
+  .tag { display: inline-block; font: 600 11px/18px ui-monospace, Menlo, monospace;
+    padding: 0 7px; border-radius: 5px; border: 1px solid var(--line); color: var(--muted);
+    text-transform: uppercase; }
+  .tag.live { background: #d32f2f; border-color: #d32f2f; color: #fff; }
+  ol.questions { list-style: none; margin: 0; padding: 0; }
+  .question { border-top: 1px solid var(--line); padding: 12px 0; }
+  .question:first-child { border-top: 0; padding-top: 0; }
+  .question h3 { font-size: 15px; margin: 4px 0 8px; }
+  .meta { font-size: 13px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+  .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .side { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .side b { display: block; font-size: 14px; }
+  .side.yes b { color: var(--yes); }
+  .side.no b { color: var(--no); }
+  .side.won { outline: 2px solid currentColor; }
+  .bar { height: 6px; border-radius: 3px; background: var(--no); overflow: hidden; margin: 8px 0; }
+  .bar span { display: block; height: 100%; background: var(--yes); }
+  .error { color: var(--no); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Your channel</h1>
+      <div class="muted">Read through the Prediction API with the asker's key. Refreshes every 10 seconds.</div>
+    </div>
+    <a href="/">Run the checks</a>
+  </header>
+
+  <div class="layout">
+    <section class="card">
+      <h2>Video <span id="video-tag"></span></h2>
+      <div class="player" id="player"><p>Loading…</p></div>
+      <p class="muted" id="video-note"></p>
+    </section>
+    <section class="card">
+      <h2>Your questions</h2>
+      <p class="muted" id="questions-note">Loading…</p>
+      <ol class="questions" id="questions"></ol>
+    </section>
+  </div>
+</main>
+
+<script>
+  const REFRESH_MS = 10_000;
+  const HLS_JS = "https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js";
+  const STATUS_TEXT = {
+    pending: "Being set up",
+    open: "Open for answers",
+    closed: "Closed, waiting for a result",
+    proposed: "Result posted, can still be disputed",
+    final: "Final",
+    voided: "Voided, stakes returned",
+  };
+
+  const el = (id) => document.getElementById(id);
+  let shownSource = "";
+  let hls = null;
+
+  function make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  const usdc = (minor) => `${(minor / 1_000_000).toFixed(2)} USDC`;
+  const isRefusal = (value) => value && typeof value.status === "number" && "code" in value;
+  const refusalText = (r) => `The API refused: ${r.status}${r.code ? ` ${r.code}` : ""}.`;
+
+  // ---- Video ----
+
+  function loadHlsJs() {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = HLS_JS;
+      script.onload = () => resolve(window.Hls);
+      script.onerror = () => reject(new Error("hls.js did not load"));
+      document.head.append(script);
+    });
+  }
+
+  function message(text) {
+    if (hls) { hls.destroy(); hls = null; }
+    el("player").replaceChildren(make("p", "", text));
+  }
+
+  async function playHls(url, startAt) {
+    if (hls) { hls.destroy(); hls = null; }
+    const video = make("video");
+    video.controls = true;
+    video.muted = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    if (startAt !== null) {
+      video.loop = true;
+      video.addEventListener("loadedmetadata", () => { video.currentTime = startAt(); }, { once: true });
+    }
+    el("player").replaceChildren(video);
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = url;
+      return;
+    }
+    try {
+      const Hls = await loadHlsJs();
+      hls = new Hls();
+      hls.loadSource(url);
+      hls.attachMedia(video);
+    } catch {
+      message("This browser can't play HLS, and hls.js could not be loaded.");
+    }
+  }
+
+  function showPlayback(playback) {
+    const tag = el("video-tag");
+    const note = el("video-note");
+    tag.replaceChildren();
+    if (isRefusal(playback)) {
+      shownSource = "";
+      message(refusalText(playback));
+      note.textContent = "Is the API's GET /v1/stream/playback deployed where XP_API_URL points?";
+      return;
+    }
+    let source = "";
+    if (playback.kind === "ivs") {
+      source = playback.live && playback.playback_url ? `ivs:${playback.playback_url}` : "ivs:off";
+      tag.append(make("span", playback.live ? "tag live" : "tag", playback.live ? "Live" : "Offline"));
+      note.textContent = "Your own broadcast.";
+    } else if (playback.kind === "loop") {
+      source = `loop:${playback.playback_url}:${playback.anchor_at}`;
+      tag.append(make("span", "tag", "Replay"));
+      note.textContent = "A recording an admin is looping on your channel; everyone watches the same moment.";
+    } else if (playback.kind === "twitch_embed") {
+      source = `twitch:${playback.twitch_channel}`;
+      tag.append(make("span", "tag", "Twitch"));
+      note.textContent = `Shown with Twitch's own player, for twitch.tv/${playback.twitch_channel}.`;
+    }
+    if (source === shownSource) return;
+    shownSource = source;
+
+    if (playback.kind === "ivs") {
+      if (source === "ivs:off") {
+        message(playback.playback_url === null
+          ? "No video: the channel has no stream yet, or its playback is private."
+          : "The channel is offline. It plays here once you go live.");
+      } else {
+        void playHls(playback.playback_url, null);
+      }
+    } else if (playback.kind === "loop") {
+      const anchor = Date.parse(playback.anchor_at);
+      const position = () => ((Date.now() - anchor) % playback.duration_ms) / 1000;
+      void playHls(playback.playback_url, position);
+    } else if (playback.kind === "twitch_embed") {
+      if (hls) { hls.destroy(); hls = null; }
+      const frame = make("iframe");
+      frame.allowFullscreen = true;
+      frame.src = `https://player.twitch.tv/?channel=${encodeURIComponent(playback.twitch_channel)}&parent=${encodeURIComponent(location.hostname)}&muted=true`;
+      el("player").replaceChildren(frame);
+    } else {
+      message(`Unknown playback kind: ${playback.kind}`);
+    }
+  }
+
+  // ---- Questions ----
+
+  function side(name, label, totals, potMinor, otherMinor, won) {
+    const box = make("div", `side ${name}${won ? " won" : ""}`);
+    box.append(make("b", "", label));
+    const total = potMinor + otherMinor;
+    // What 1 USDC on this side returns if it wins, before the platform's fees.
+    const odds = potMinor > 0 ? `×${(total / potMinor).toFixed(2)} before fees` : "no stakes yet";
+    box.append(make("div", "", `Pot ${usdc(potMinor)} · ${odds}`));
+    if (isRefusal(totals)) {
+      box.append(make("div", "error", refusalText(totals)));
+    } else {
+      const people = totals[name].people;
+      const answers = totals[name].answers;
+      box.append(make("div", "muted",
+        `${answers} answer${answers === 1 ? "" : "s"} from ${people} ${people === 1 ? "person" : "people"}`));
+    }
+    return box;
+  }
+
+  function questionItem({ question: q, answers }) {
+    const item = make("li", "question");
+    const meta = make("div", "meta");
+    meta.append(make("span", "tag", q.status));
+    meta.append(make("span", "", STATUS_TEXT[q.status] ?? q.status));
+    const closesAt = new Date(q.closes_at);
+    meta.append(make("span", "", `${closesAt < new Date() ? "Closed" : "Closes"} ${closesAt.toLocaleString()}`));
+    item.append(meta, make("h3", "", q.question));
+
+    const yes = q.pot.yes_minor;
+    const no = q.pot.no_minor;
+    const bar = make("div", "bar");
+    const fill = make("span");
+    fill.style.width = yes + no > 0 ? `${(yes / (yes + no)) * 100}%` : "50%";
+    bar.append(fill);
+    item.append(bar);
+
+    const outcome = q.result?.outcome;
+    const sides = make("div", "sides");
+    sides.append(
+      side("yes", q.yes_label, answers, yes, no, outcome === "yes"),
+      side("no", q.no_label, answers, no, yes, outcome === "no"),
+    );
+    item.append(sides);
+
+    const people = isRefusal(answers) ? null : answers.people;
+    const footer = [`Total pot ${usdc(yes + no)}`];
+    if (people !== null) footer.push(`${people} ${people === 1 ? "person" : "people"} answered`);
+    if (q.result) footer.push(`Result: ${q.result.outcome}${q.result.final ? "" : " (not final yet)"}`);
+    footer.push(`Asked via ${q.asked_via === "app" ? "an OAuth app" : q.asked_via.replace("_", " ")}`);
+    item.append(make("div", "meta", footer.join(" · ")));
+    return item;
+  }
+
+  function showQuestions(questions) {
+    const list = el("questions");
+    const note = el("questions-note");
+    if (isRefusal(questions)) {
+      list.replaceChildren();
+      note.textContent = refusalText(questions);
+      note.className = "error";
+      return;
+    }
+    note.className = "muted";
+    note.textContent = questions.length === 0
+      ? "You haven't asked any questions yet."
+      : `Your ${questions.length} newest, newest first.`;
+    list.replaceChildren(...questions.map(questionItem));
+  }
+
+  // ---- Refresh ----
+
+  async function refresh() {
+    try {
+      const res = await fetch("/watch/data", { cache: "no-store" });
+      if (res.status === 412) {
+        message("The settings file is incomplete; the checks page lists what's missing.");
+        el("questions-note").textContent = "";
+        return;
+      }
+      const view = await res.json();
+      showPlayback(view.playback);
+      showQuestions(view.questions);
+    } catch {
+      el("questions-note").textContent = "This page's server is not answering. Is `bun run ui` still running?";
+    } finally {
+      setTimeout(refresh, REFRESH_MS);
+    }
+  }
+
+  void refresh();
+</script>
+</body>
+</html>

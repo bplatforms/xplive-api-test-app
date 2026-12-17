@@ -1,10 +1,14 @@
 import { readConfig } from "./config";
-import { isRecord } from "./http";
+import { createClient, isRecord } from "./http";
 import { type Session, type SessionEvent, startSession } from "./session";
+import { readWatchView } from "./watch";
 
 /*
  * The run as a web page: `bun run ui`, then open http://localhost:4000. The keys stay on this
  * server; the page only sees step names, outcomes and the two questions the run asks.
+ *
+ * http://localhost:4000/watch is the other page: the asker's channel video beside their questions
+ * and the answers on each, read here with the asker's key.
  *
  * It listens on 127.0.0.1 unless HOST says otherwise (the Docker image sets 0.0.0.0 and is
  * published on the host's 127.0.0.1 only). Every POST must carry an `X-Test-App` header: a page
@@ -12,6 +16,7 @@ import { type Session, type SessionEvent, startSession } from "./session";
  * can't start a run with your keys.
  */
 const PAGE = Bun.file(new URL("./ui/page.html", import.meta.url));
+const WATCH_PAGE = Bun.file(new URL("./ui/watch.html", import.meta.url));
 const config = readConfig(process.env);
 const port = Number(process.env["PORT"] ?? "4000");
 const hostname = process.env["HOST"] ?? "127.0.0.1";
@@ -30,6 +35,16 @@ const server = Bun.serve({
         running: session !== undefined && !session.finished,
       }),
     "/events": (req) => eventStream(req),
+    "/watch": () =>
+      new Response(WATCH_PAGE, { headers: { "content-type": "text/html; charset=utf-8" } }),
+    // Read-only, and nothing in it is secret, so it needs no X-Test-App header.
+    "/watch/data": async () => {
+      if (!config.ok) return Response.json({ error: "CONFIG_INVALID" }, { status: 412 });
+      const api = createClient(config.config.apiUrl);
+      return Response.json(await readWatchView(api, config.config.askerKey), {
+        headers: { "cache-control": "no-store" },
+      });
+    },
     "/run": {
       POST: (req) => {
         if (!fromPage(req)) return forbidden();
