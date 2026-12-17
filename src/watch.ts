@@ -28,8 +28,21 @@ export interface WatchView {
   readonly questions: readonly WatchQuestion[] | Refusal;
 }
 
-/** Reads everything the watch page shows, in parallel where the API allows it. */
-export async function readWatchView(api: ApiClient, key: string): Promise<WatchView> {
+/** Answers on a question whose status no longer changes them (`final`, `voided`), by question id. */
+export type SettledAnswers = Map<string, Record<string, unknown>>;
+
+const SETTLED_STATUSES: readonly unknown[] = ["final", "voided"];
+
+/**
+ * Reads everything the watch page shows, in parallel where the API allows it. A settled question's
+ * answers are read once and kept in `settled`: a key may make 120 calls a minute, and ten
+ * questions' answers every refresh would spend most of them on numbers that cannot change.
+ */
+export async function readWatchView(
+  api: ApiClient,
+  key: string,
+  settled: SettledAnswers = new Map(),
+): Promise<WatchView> {
   const [playback, list] = await Promise.all([
     api.request("GET", "v1/stream/playback", { token: key }),
     api.request("GET", "v1/predictions", {
@@ -42,15 +55,15 @@ export async function readWatchView(api: ApiClient, key: string): Promise<WatchV
   const questions = Array.isArray(items)
     ? await Promise.all(
         items.filter(isRecord).map(async (question): Promise<WatchQuestion> => {
-          const res = await api.request(
-            "GET",
-            `v1/predictions/${encodeURIComponent(String(question["id"]))}/answers`,
-            { token: key },
-          );
-          return {
-            question,
-            answers: res.status === 200 && isRecord(res.body) ? res.body : refusal(res),
-          };
+          const id = String(question["id"]);
+          const kept = settled.get(id);
+          if (kept !== undefined) return { question, answers: kept };
+          const res = await api.request("GET", `v1/predictions/${encodeURIComponent(id)}/answers`, {
+            token: key,
+          });
+          if (res.status !== 200 || !isRecord(res.body)) return { question, answers: refusal(res) };
+          if (SETTLED_STATUSES.includes(question["status"])) settled.set(id, res.body);
+          return { question, answers: res.body };
         }),
       )
     : refusal(list);

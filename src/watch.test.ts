@@ -61,6 +61,28 @@ describe("readWatchView", () => {
     ]);
   });
 
+  test("a settled question's answers are read once, an open one's every time", async () => {
+    const FINAL = { ...QUESTION, id: "q2", status: "final" };
+    const { api, seen } = fakeApi({
+      "/v1/stream/playback": () => Response.json({ kind: "ivs", playback_url: null, live: false }),
+      "/v1/predictions": () => Response.json({ items: [QUESTION, FINAL] }),
+      "/v1/predictions/q1/answers": () => Response.json(TOTALS),
+      "/v1/predictions/q2/answers": () => Response.json({ ...TOTALS, question_id: "q2" }),
+    });
+    const settled = new Map<string, Record<string, unknown>>();
+
+    await readWatchView(api, "xpu_key", settled);
+    const second = await readWatchView(api, "xpu_key", settled);
+
+    const reads = (path: string) => seen.filter((request) => request.path === path).length;
+    expect(reads("/v1/predictions/q1/answers")).toBe(2);
+    expect(reads("/v1/predictions/q2/answers")).toBe(1);
+    expect(second.questions).toEqual([
+      { question: QUESTION, answers: TOTALS },
+      { question: FINAL, answers: { ...TOTALS, question_id: "q2" } },
+    ]);
+  });
+
   test("a refused list is a refusal, not an empty list", async () => {
     const { api } = fakeApi({
       "/v1/predictions": () => new Response(null, { status: 401 }),

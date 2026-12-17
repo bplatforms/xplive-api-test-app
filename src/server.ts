@@ -1,7 +1,7 @@
 import { readConfig } from "./config";
 import { createClient, isRecord } from "./http";
 import { type Session, type SessionEvent, startSession } from "./session";
-import { readWatchView } from "./watch";
+import { readWatchView, type SettledAnswers, type WatchView } from "./watch";
 
 /*
  * The run as a web page: `bun run ui`, then open http://localhost:4000. The keys stay on this
@@ -21,6 +21,10 @@ const config = readConfig(process.env);
 const port = Number(process.env["PORT"] ?? "4000");
 const hostname = process.env["HOST"] ?? "127.0.0.1";
 let session: Session | undefined;
+/** How long one read of the watch page is shown to every tab, so tabs don't multiply the calls. */
+const WATCH_REFRESH_MS = 10_000;
+const settledAnswers: SettledAnswers = new Map();
+let watchView: { readonly at: number; readonly view: Promise<WatchView> } | undefined;
 
 const server = Bun.serve({
   port,
@@ -40,10 +44,14 @@ const server = Bun.serve({
     // Read-only, and nothing in it is secret, so it needs no X-Test-App header.
     "/watch/data": async () => {
       if (!config.ok) return Response.json({ error: "CONFIG_INVALID" }, { status: 412 });
-      const api = createClient(config.config.apiUrl);
-      return Response.json(await readWatchView(api, config.config.askerKey), {
-        headers: { "cache-control": "no-store" },
-      });
+      if (watchView === undefined || Date.now() - watchView.at >= WATCH_REFRESH_MS) {
+        const api = createClient(config.config.apiUrl);
+        watchView = {
+          at: Date.now(),
+          view: readWatchView(api, config.config.askerKey, settledAnswers),
+        };
+      }
+      return Response.json(await watchView.view, { headers: { "cache-control": "no-store" } });
     },
     "/run": {
       POST: (req) => {
