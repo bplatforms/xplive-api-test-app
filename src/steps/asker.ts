@@ -254,6 +254,8 @@ export async function resolveQuestion(ctx: RunContext, question: Question): Prom
       await Bun.sleep(wait);
     }
     await waitForStatus(ctx, config.askerKey, question.id, ["closed"], 2 * 60_000);
+    // A step returns undefined when it fails, so a step whose value is tested returns something.
+    return true;
   });
   if (closed === undefined) {
     runner.skip("the result", "the question never closed");
